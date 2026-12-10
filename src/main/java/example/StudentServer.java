@@ -1,14 +1,19 @@
 package example;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 public class StudentServer implements AutoCloseable {
     private final HttpServer server;
+    private final ObjectMapper mapper = new ObjectMapper();
+    private final List<Student> students = new ArrayList<>(List.of(new Student("001", "김학생", 90)));
 
     public StudentServer(int port) throws IOException {
 
@@ -25,6 +30,7 @@ public class StudentServer implements AutoCloseable {
                 }
             }
         });
+        server.createContext("/api/students", this::handleStudents);
         server.start();
     }
 
@@ -43,5 +49,54 @@ public class StudentServer implements AutoCloseable {
     @Override
     public void close() {
         server.stop(0);
+    }
+
+    private void handleStudents(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            if (!exchange.getRequestURI().getPath().equals("/api/students")) {
+                send(exchange, 404, "text/plain", "Not found");
+                return;
+            }
+            if (exchange.getRequestMethod().equals("GET")) {
+                send(exchange, 200, "application/json", mapper.writeValueAsString(students));
+                return;
+            }
+            if (exchange.getRequestMethod().equals("POST")) {
+                create(exchange);
+                return;
+            }
+            exchange.getResponseHeaders().set("Allow", "GET, POST");
+            send(exchange, 405, "text/plain", "Method not allowed");
+        }
+    }
+
+    private void create(HttpExchange exchange) throws IOException {
+        String contentType = exchange.getRequestHeaders().getFirst("Content-Type");
+        if (contentType == null || !contentType.split(";", 2)[0].trim()
+                .equalsIgnoreCase("application/json")) {
+            send(exchange, 415, "text/plain", "Expected JSON");
+            return;
+        }
+        byte[] body = exchange.getRequestBody().readNBytes(8193);
+        if (body.length > 8192) {
+            send(exchange, 413, "text/plain", "Request too large");
+            return;
+        }
+        Student student;
+        try {
+            student = mapper.readValue(body, Student.class);
+            if (student == null) {
+                throw new IllegalArgumentException("Null student");
+            }
+        } catch (IOException | IllegalArgumentException e) {
+            send(exchange, 400, "text/plain", "Invalid student");
+            return;
+        }
+        if (students.stream().anyMatch(s -> s.id().equals(student.id()))) {
+            send(exchange, 409, "text/plain", "Duplicate ID");
+            return;
+        }
+        students.add(student);
+        send(exchange, 201, "application/json", mapper.writeValueAsString(student));
     }
 }
