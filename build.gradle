@@ -1,8 +1,14 @@
 plugins {
     id 'application'
+    id 'jacoco'
 }
 java {
     toolchain { languageVersion = JavaLanguageVersion.of(25) }
+}
+jacoco { toolVersion = '0.8.14' }
+jacocoTestReport {
+    dependsOn test
+    reports { xml.required = true; html.required = true }
 }
 application { mainClass = 'example.ServerMain' }
 repositories { mavenCentral() }
@@ -15,4 +21,5 @@ dependencies {
 test {
     useJUnitPlatform()
     testLogging { events 'passed', 'skipped', 'failed' }
+    finalizedBy jacocoTestReport
 }
